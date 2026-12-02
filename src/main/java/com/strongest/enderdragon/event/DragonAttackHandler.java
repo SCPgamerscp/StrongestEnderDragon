@@ -12,6 +12,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.monster.EnderMan;
@@ -31,6 +32,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
@@ -103,6 +105,7 @@ public class DragonAttackHandler {
     private final List<BarrageState> activeBarrages = new ArrayList<>();
     private int tickCounter = 0;
     private static final String PERSISTENT_CLOUD_TAG = "StrongestEnderDragonPersistentCloud";
+    private static final String CLOUD_OWNER_KEY = "StrongestEnderDragonCloudOwner";
     private static final int GLOBAL_COOLDOWN = 60;
     private static final double CENTER_RANGE = 20.0;
     private static final AABB SEARCH_AABB = new AABB(-300, -64, -300, 300, 320, 300);
@@ -138,6 +141,7 @@ public class DragonAttackHandler {
         if (tickCounter % 10 == 0) clampProjectileVelocities(serverLevel);
         if (tickCounter % 10 == 0) processPassiveFangs(serverLevel);
         if (tickCounter % 20 != 0) return;
+        cleanupDefeatedDragonClouds(serverLevel);
 
         List<EnderDragon> dragons = serverLevel.getEntitiesOfClass(EnderDragon.class,
                 new AABB(-300, -64, -300, 300, 320, 300));
@@ -190,25 +194,132 @@ public class DragonAttackHandler {
     }
 
     /**
-     * Covers clouds created directly by attacks and by vanilla dragon fireballs
-     * and lingering potions. The saved tag also survives the owner's death.
+     * Persist defeated owner UUIDs in this End dimension, including across
+     * server restarts, so unloaded clouds are removed when they return.
      */
+    private static final class DefeatedDragons extends SavedData {
+        private final Set<UUID> ids = new HashSet<>();
+
+        static DefeatedDragons get(ServerLevel level) {
+            return level.getDataStorage().computeIfAbsent(
+                    DefeatedDragons::load, DefeatedDragons::new,
+                    "strongest_ender_dragon_defeated_cloud_owners");
+        }
+
+        static DefeatedDragons load(CompoundTag tag) {
+            DefeatedDragons data = new DefeatedDragons();
+            ListTag entries = tag.getList("DefeatedDragons", 10);
+            for (int i = 0; i < entries.size(); i++) {
+                CompoundTag entry = entries.getCompound(i);
+                if (entry.hasUUID("Id")) data.ids.add(entry.getUUID("Id"));
+            }
+            return data;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            ListTag entries = new ListTag();
+            for (UUID id : ids) {
+                CompoundTag entry = new CompoundTag();
+                entry.putUUID("Id", id);
+                entries.add(entry);
+            }
+            tag.put("DefeatedDragons", entries);
+            return tag;
+        }
+
+        void mark(UUID id) {
+            if (ids.add(id)) setDirty();
+        }
+
+        boolean contains(UUID id) { return ids.contains(id); }
+    }
+
+    private static UUID cloudOwner(Entity entity) {
+        CompoundTag data = entity.getPersistentData();
+        return data.hasUUID(CLOUD_OWNER_KEY) ? data.getUUID(CLOUD_OWNER_KEY) : null;
+    }
+
+    private static boolean isDefeated(ServerLevel level, UUID owner) {
+        if (owner == null) return false;
+        if (level.getEntity(owner) instanceof EnderDragon dragon && dragon.getHealth() <= 0.0f) {
+            DefeatedDragons.get(level).mark(owner);
+        }
+        return DefeatedDragons.get(level).contains(owner);
+    }
+
     @SubscribeEvent
     public void onCloudJoinLevel(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.END) return;
-        if (!(event.getEntity() instanceof AreaEffectCloud cloud)) return;
-        if (!cloud.getTags().contains(PERSISTENT_CLOUD_TAG) && !(cloud.getOwner() instanceof EnderDragon)) return;
+        Entity entity = event.getEntity();
+        Entity owner;
+        if (entity instanceof AreaEffectCloud cloud) {
+            owner = cloud.getOwner();
+        } else if (entity instanceof DragonFireball fireball) {
+            owner = fireball.getOwner();
+        } else if (entity instanceof ThrownPotion potion) {
+            owner = potion.getOwner();
+        } else {
+            return;
+        }
 
-        cloud.addTag(PERSISTENT_CLOUD_TAG);
-        // Vanilla 1.20.1 expires clouds at waitTime + duration; avoid int overflow.
-        cloud.setDuration(Integer.MAX_VALUE - Math.max(0, cloud.getWaitTime()));
-        cloud.setDurationOnUse(0);
-        cloud.setRadiusPerTick(0.0f);
-        cloud.setRadiusOnUse(0.0f);
+        if (owner instanceof EnderDragon dragon) {
+            entity.getPersistentData().putUUID(CLOUD_OWNER_KEY, dragon.getUUID());
+            if (dragon.getHealth() <= 0.0f) DefeatedDragons.get(level).mark(dragon.getUUID());
+        }
+        UUID ownerId = cloudOwner(entity);
+        if (ownerId == null) return;
+        if (isDefeated(level, ownerId)) {
+            event.setCanceled(true);
+            return;
+        }
+
+        if (entity instanceof AreaEffectCloud cloud) {
+            cloud.addTag(PERSISTENT_CLOUD_TAG);
+            // Vanilla 1.20.1 expires clouds at waitTime + duration; avoid int overflow.
+            cloud.setDuration(Integer.MAX_VALUE - Math.max(0, cloud.getWaitTime()));
+            cloud.setDurationOnUse(0);
+            cloud.setRadiusPerTick(0.0f);
+            cloud.setRadiusOnUse(0.0f);
+        }
+    }
+
+    @SubscribeEvent
+    public void onDragonLeaveLevel(EntityLeaveLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.END) return;
+        if (event.getEntity() instanceof EnderDragon dragon
+                && (dragon.getHealth() <= 0.0f || dragon.getRemovalReason() == Entity.RemovalReason.KILLED)) {
+            DefeatedDragons.get(level).mark(dragon.getUUID());
+        }
+    }
+
+    private void cleanupDefeatedDragonClouds(ServerLevel level) {
+        DefeatedDragons defeated = DefeatedDragons.get(level);
+        List<Entity> tracked = new ArrayList<>();
+        for (Entity entity : level.getAllEntities()) {
+            if (entity instanceof EnderDragon dragon && dragon.getHealth() <= 0.0f) {
+                defeated.mark(dragon.getUUID());
+            } else if (entity instanceof AreaEffectCloud || entity instanceof DragonFireball
+                    || entity instanceof ThrownPotion) {
+                if (cloudOwner(entity) != null) tracked.add(entity);
+            }
+        }
+        // Discard outside the entity iteration to avoid modifying the collection.
+        for (Entity entity : tracked) {
+            if (defeated.contains(cloudOwner(entity))) entity.discard();
+        }
     }
 
     @SubscribeEvent
     public void onProjectileImpact(ProjectileImpactEvent event) {
+        // A projectile already in flight must not create a new cloud after defeat.
+        if ((event.getProjectile() instanceof DragonFireball || event.getProjectile() instanceof ThrownPotion)
+                && event.getProjectile().level() instanceof ServerLevel level && level.dimension() == Level.END
+                && isDefeated(level, cloudOwner(event.getProjectile()))) {
+            event.setCanceled(true);
+            event.getProjectile().discard();
+            return;
+        }
         if (event.getProjectile() instanceof ThrownTrident trident) {
             if (trident.getTags().contains("DragonTrident")) {
                 trident.removeTag("DragonTrident"); // 雷の多重発生を防止
