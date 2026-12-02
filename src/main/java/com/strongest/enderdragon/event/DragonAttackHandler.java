@@ -35,6 +35,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
@@ -101,6 +102,7 @@ public class DragonAttackHandler {
     private final Map<AttackType, Integer> lastUsedTick = new EnumMap<>(AttackType.class);
     private final List<BarrageState> activeBarrages = new ArrayList<>();
     private int tickCounter = 0;
+    private static final String PERSISTENT_CLOUD_TAG = "StrongestEnderDragonPersistentCloud";
     private static final int GLOBAL_COOLDOWN = 60;
     private static final double CENTER_RANGE = 20.0;
     private static final AABB SEARCH_AABB = new AABB(-300, -64, -300, 300, 320, 300);
@@ -185,6 +187,24 @@ public class DragonAttackHandler {
             }
             executeBarrageTick(barrage, level, dragon, target);
         }
+    }
+
+    /**
+     * Covers clouds created directly by attacks and by vanilla dragon fireballs
+     * and lingering potions. The saved tag also survives the owner's death.
+     */
+    @SubscribeEvent
+    public void onCloudJoinLevel(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.END) return;
+        if (!(event.getEntity() instanceof AreaEffectCloud cloud)) return;
+        if (!cloud.getTags().contains(PERSISTENT_CLOUD_TAG) && !(cloud.getOwner() instanceof EnderDragon)) return;
+
+        cloud.addTag(PERSISTENT_CLOUD_TAG);
+        // Vanilla 1.20.1 expires clouds at waitTime + duration; avoid int overflow.
+        cloud.setDuration(Integer.MAX_VALUE - Math.max(0, cloud.getWaitTime()));
+        cloud.setDurationOnUse(0);
+        cloud.setRadiusPerTick(0.0f);
+        cloud.setRadiusOnUse(0.0f);
     }
 
     @SubscribeEvent
@@ -385,8 +405,6 @@ public class DragonAttackHandler {
         int y = getSurfaceY(level, x, z);
         AreaEffectCloud cloud = new AreaEffectCloud(level, x, y, z);
         cloud.setRadius(3.0f);
-        cloud.setDuration(200);
-        cloud.setRadiusPerTick(-0.005f);
         cloud.setWaitTime(5);
         cloud.addEffect(new MobEffectInstance(MobEffects.HARM, 1, 0));
         cloud.addEffect(new MobEffectInstance(MobEffects.POISON, 100, 1));
@@ -501,8 +519,6 @@ public class DragonAttackHandler {
             double z = target.getZ() + (random.nextDouble() - 0.5) * 12;
             AreaEffectCloud cloud = new AreaEffectCloud(level, x, target.getY(), z);
             cloud.setRadius(6.0f);
-            cloud.setDuration(300);
-            cloud.setRadiusPerTick(-0.005f);
             cloud.setWaitTime(10);
             cloud.addEffect(new MobEffectInstance(MobEffects.HARM, 1, 1));
             cloud.setOwner(dragon);
