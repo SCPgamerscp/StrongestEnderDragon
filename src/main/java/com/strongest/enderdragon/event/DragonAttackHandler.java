@@ -114,7 +114,7 @@ public class DragonAttackHandler {
 
     private static final MobEffect[] DEBUFFS = {
             MobEffects.POISON, MobEffects.WEAKNESS, MobEffects.MOVEMENT_SLOWDOWN,
-            MobEffects.WITHER, MobEffects.BLINDNESS, MobEffects.DIG_SLOWDOWN
+            MobEffects.WITHER, MobEffects.DIG_SLOWDOWN
     };
 
     private static final int[] FIREWORK_COLORS = {
