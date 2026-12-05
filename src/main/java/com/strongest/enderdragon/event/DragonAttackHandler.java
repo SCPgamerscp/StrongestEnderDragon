@@ -110,6 +110,7 @@ public class DragonAttackHandler {
     private final List<BarrageState> activeBarrages = new ArrayList<>();
     private int tickCounter = 0;
     private static final String PERSISTENT_CLOUD_TAG = "StrongestEnderDragonPersistentCloud";
+    private static final String POTION_RAIN_TAG = "StrongestEnderDragonPotionRain";
     private static final String CLOUD_OWNER_KEY = "StrongestEnderDragonCloudOwner";
     private static final int DRAGON_CLOUD_DURATION_TICKS = 5 * 60 * 20; // 5 minutes
     private static final int POTION_REAPPLICATION_TICKS = 10;
@@ -365,10 +366,11 @@ public class DragonAttackHandler {
 
     private boolean createDragonPotionCloud(ServerLevel level, ThrownPotion potion, HitResult hit) {
         UUID ownerId = cloudOwner(potion);
-        if (ownerId == null || !potion.getItem().is(Items.LINGERING_POTION)) return false;
+        if (ownerId == null || !potion.getTags().contains(POTION_RAIN_TAG)
+                || !potion.getItem().is(Items.LINGERING_POTION)) return false;
 
         List<MobEffectInstance> effects = PotionUtils.getMobEffects(potion.getItem());
-        if (effects.stream().noneMatch(effect -> DragonDebuff.isDragonDebuff(effect.getEffect()))) return false;
+        if (effects.isEmpty()) return false;
 
         Vec3 position = hit.getLocation();
         AreaEffectCloud cloud = new AreaEffectCloud(level, position.x, position.y, position.z);
@@ -507,7 +509,7 @@ public class DragonAttackHandler {
         arrow.setSecondsOnFire(100);
         arrow.setBaseDamage(6.0);
         arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
-        arrow.addEffect(DragonDebuff.random(level.getRandom()).forArrow());
+        arrow.addEffect(DragonDebuff.randomForArrow(level.getRandom()));
         level.addFreshEntity(arrow);
         level.sendParticles(ParticleTypes.CRIT, x, y, z, 3, 0.5, 0.5, 0.5, 0.1);
     }
@@ -534,8 +536,9 @@ public class DragonAttackHandler {
         double y = target.getY() + 25 + random.nextDouble() * 10;
         ThrownPotion potion = new ThrownPotion(level, x, y, z);
         potion.setOwner(dragon);
+        potion.addTag(POTION_RAIN_TAG);
         ItemStack potionStack = PotionUtils.setPotion(new ItemStack(Items.LINGERING_POTION), Potions.WATER);
-        PotionUtils.setCustomEffects(potionStack, List.of(DragonDebuff.random(level.getRandom()).forPotion()));
+        PotionUtils.setCustomEffects(potionStack, List.of(DragonDebuff.randomForPotion(level.getRandom())));
         potion.setItem(potionStack);
         potion.shoot(0, -1, 0, 0.5f, 5.0f);
         level.addFreshEntity(potion);

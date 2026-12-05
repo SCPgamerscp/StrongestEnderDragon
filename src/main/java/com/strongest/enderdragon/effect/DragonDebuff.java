@@ -5,6 +5,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -30,6 +31,10 @@ public final class DragonDebuff {
     private static final DragonDebuff[] BARRAGE_EFFECTS = {
             LIFE_EATER, DRAGON_CORROSION, REVERSE_SCALE_CURSE, LIFE_SEAL,
             PROJECTILE_MARK, DRAGON_STUN, VOID_REPULSION, THUNDER_PRISON
+    };
+    private static final MobEffect[] VANILLA_BARRAGE_EFFECTS = {
+            MobEffects.POISON, MobEffects.WEAKNESS, MobEffects.MOVEMENT_SLOWDOWN,
+            MobEffects.WITHER, MobEffects.DIG_SLOWDOWN
     };
 
     private final RegistryObject<MobEffect> effect;
@@ -59,27 +64,26 @@ public final class DragonDebuff {
         EFFECTS.register(bus);
     }
 
-    public static DragonDebuff random(RandomSource random) {
-        return BARRAGE_EFFECTS[random.nextInt(BARRAGE_EFFECTS.length)];
+    public static MobEffectInstance randomForArrow(RandomSource random) {
+        return randomBarrageEffect(random, false);
     }
 
-    public static boolean isDragonDebuff(MobEffect effect) {
-        for (DragonDebuff debuff : BARRAGE_EFFECTS) {
-            if (debuff.effect.get() == effect) return true;
+    public static MobEffectInstance randomForPotion(RandomSource random) {
+        return randomBarrageEffect(random, true);
+    }
+
+    private static MobEffectInstance randomBarrageEffect(RandomSource random, boolean lingeringPotion) {
+        int choice = random.nextInt(BARRAGE_EFFECTS.length + VANILLA_BARRAGE_EFFECTS.length);
+        if (choice < BARRAGE_EFFECTS.length) {
+            DragonDebuff debuff = BARRAGE_EFFECTS[choice];
+            return new MobEffectInstance(debuff.effect.get(), lingeringPotion ? POTION_EFFECT_TICKS : debuff.arrowTicks);
         }
-        return false;
+        MobEffect vanilla = VANILLA_BARRAGE_EFFECTS[choice - BARRAGE_EFFECTS.length];
+        return new MobEffectInstance(vanilla, POTION_EFFECT_TICKS, 1);
     }
 
     public boolean isActive(LivingEntity entity) {
         return entity.hasEffect(effect.get());
-    }
-
-    public MobEffectInstance forArrow() {
-        return new MobEffectInstance(effect.get(), arrowTicks);
-    }
-
-    public MobEffectInstance forPotion() {
-        return new MobEffectInstance(effect.get(), POTION_EFFECT_TICKS);
     }
 
     private static final class HarmfulEffect extends MobEffect {
