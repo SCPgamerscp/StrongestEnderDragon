@@ -1,6 +1,7 @@
 package com.strongest.enderdragon;
 
 import com.strongest.enderdragon.effect.DragonDebuff;
+import com.strongest.enderdragon.event.DragonAilmentHandler;
 import com.strongest.enderdragon.event.DragonAttackHandler;
 import com.strongest.enderdragon.event.DragonDebuffHandler;
 import com.strongest.enderdragon.event.DragonEventHandler;
@@ -30,6 +31,7 @@ public class StrongestEnderDragon {
         MinecraftForge.EVENT_BUS.register(new DragonEventHandler());
         MinecraftForge.EVENT_BUS.register(new DragonAttackHandler());
         MinecraftForge.EVENT_BUS.register(new DragonDebuffHandler());
+        MinecraftForge.EVENT_BUS.register(new DragonAilmentHandler());
         MinecraftForge.EVENT_BUS.register(new MarkedProjectileHandler());
         MinecraftForge.EVENT_BUS.register(new CrystalRespawnHandler());
         MinecraftForge.EVENT_BUS.register(new DragonRewardHandler());
