@@ -1,6 +1,8 @@
 package com.strongest.enderdragon.event;
 
 import com.strongest.enderdragon.effect.DragonDebuff;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -23,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class MarkedProjectileHandler {
-    private static final String MARKED_HIT = "StrongestEnderDragonMarkedHit";
+    private static final String MARKED_HIT_TICK = "StrongestEnderDragonMarkedHitTick";
     // These SRG members let us invoke the projectile's own impact, even for its shooter.
     private static final Method ON_HIT =
             ObfuscationReflectionHelper.findMethod(Projectile.class, "m_6532_", HitResult.class);
@@ -59,7 +61,7 @@ public final class MarkedProjectileHandler {
         ServerPlayer target = findTarget(projectile, markedPlayers(level));
         if (target == null) return;
         if (event.getRayTraceResult() instanceof EntityHitResult hit && hit.getEntity() == target) {
-            projectile.getPersistentData().putBoolean(MARKED_HIT, true);
+            recordImpactTick(projectile);
             return;
         }
         event.setCanceled(true);
@@ -90,7 +92,9 @@ public final class MarkedProjectileHandler {
     }
 
     private static boolean canRedirect(Projectile projectile) {
-        if (projectile.isRemoved() || projectile.getPersistentData().getBoolean(MARKED_HIT)) return false;
+        CompoundTag data = projectile.getPersistentData();
+        if (projectile.isRemoved() || (data.contains(MARKED_HIT_TICK, Tag.TAG_LONG)
+                && data.getLong(MARKED_HIT_TICK) == projectile.level().getGameTime())) return false;
         if (!(projectile instanceof AbstractArrow arrow)) return true;
         try {
             return !arrow.isNoPhysics() && !ARROW_IN_GROUND.getBoolean(arrow);
@@ -99,8 +103,14 @@ public final class MarkedProjectileHandler {
         }
     }
 
+    private static void recordImpactTick(Projectile projectile) {
+        // Avoid recursion and duplicate impacts in the same tick. A projectile still in flight
+        // after bouncing or piercing can be redirected again during the next tick.
+        projectile.getPersistentData().putLong(MARKED_HIT_TICK, projectile.level().getGameTime());
+    }
+
     private static void impact(Projectile projectile, ServerPlayer target) {
-        projectile.getPersistentData().putBoolean(MARKED_HIT, true);
+        recordImpactTick(projectile);
         Vec3 from = projectile.position();
         Vec3 velocity = projectile.getDeltaMovement();
         Vec3 center = target.getBoundingBox().getCenter();
