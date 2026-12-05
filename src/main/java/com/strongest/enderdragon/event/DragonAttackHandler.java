@@ -110,6 +110,7 @@ public class DragonAttackHandler {
     private final List<BarrageState> activeBarrages = new ArrayList<>();
     private int tickCounter = 0;
     private static final String PERSISTENT_CLOUD_TAG = "StrongestEnderDragonPersistentCloud";
+    static final String BREATH_ILLNESS_CLOUD_TAG = "StrongestEnderDragonBreathIllnessCloud";
     private static final String POTION_RAIN_TAG = "StrongestEnderDragonPotionRain";
     private static final String CLOUD_OWNER_KEY = "StrongestEnderDragonCloudOwner";
     private static final int DRAGON_CLOUD_DURATION_TICKS = 5 * 60 * 20; // 5 minutes
@@ -240,7 +241,7 @@ public class DragonAttackHandler {
         boolean contains(UUID id) { return ids.contains(id); }
     }
 
-    private static UUID cloudOwner(Entity entity) {
+    static UUID cloudOwner(Entity entity) {
         CompoundTag data = entity.getPersistentData();
         return data.hasUUID(CLOUD_OWNER_KEY) ? data.getUUID(CLOUD_OWNER_KEY) : null;
     }
@@ -281,7 +282,9 @@ public class DragonAttackHandler {
 
         if (entity instanceof AreaEffectCloud cloud) {
             cloud.addTag(PERSISTENT_CLOUD_TAG);
-            cloud.setDuration(DRAGON_CLOUD_DURATION_TICKS);
+            if (!cloud.getTags().contains(BREATH_ILLNESS_CLOUD_TAG)) {
+                cloud.setDuration(DRAGON_CLOUD_DURATION_TICKS);
+            }
             cloud.setDurationOnUse(0);
             cloud.setRadiusPerTick(0.0f);
             cloud.setRadiusOnUse(0.0f);
