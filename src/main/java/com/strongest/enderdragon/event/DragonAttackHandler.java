@@ -1,5 +1,6 @@
 package com.strongest.enderdragon.event;
 
+import com.strongest.enderdragon.effect.DragonDebuff;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -7,13 +8,13 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.projectile.Arrow;
@@ -30,10 +31,12 @@ import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
@@ -42,9 +45,11 @@ import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
+import java.lang.reflect.Field;
 import java.util.*;
 
 /**
@@ -105,18 +110,17 @@ public class DragonAttackHandler {
     private final List<BarrageState> activeBarrages = new ArrayList<>();
     private int tickCounter = 0;
     private static final String PERSISTENT_CLOUD_TAG = "StrongestEnderDragonPersistentCloud";
+    private static final String POTION_RAIN_TAG = "StrongestEnderDragonPotionRain";
     private static final String CLOUD_OWNER_KEY = "StrongestEnderDragonCloudOwner";
     private static final int DRAGON_CLOUD_DURATION_TICKS = 5 * 60 * 20; // 5 minutes
+    private static final int POTION_REAPPLICATION_TICKS = 10;
+    private static final Field CLOUD_REAPPLICATION_DELAY =
+            ObfuscationReflectionHelper.findField(AreaEffectCloud.class, "f_19689_");
     private static final int GLOBAL_COOLDOWN = 60;
     private static final double CENTER_RANGE = 20.0;
     private static final AABB SEARCH_AABB = new AABB(-300, -64, -300, 300, 320, 300);
     private int lastAttackTick = -999;
     private final Random random = new Random();
-
-    private static final MobEffect[] DEBUFFS = {
-            MobEffects.POISON, MobEffects.WEAKNESS, MobEffects.MOVEMENT_SLOWDOWN,
-            MobEffects.WITHER, MobEffects.DIG_SLOWDOWN
-    };
 
     private static final int[] FIREWORK_COLORS = {
             0xFF0000, 0xFF7F00, 0xFFFF00, 0x00FF00, 0x0000FF, 0x4B0082, 0x9400D3
@@ -320,6 +324,12 @@ public class DragonAttackHandler {
             event.getProjectile().discard();
             return;
         }
+        if (event.getProjectile() instanceof ThrownPotion potion
+                && potion.level() instanceof ServerLevel level && level.dimension() == Level.END
+                && createDragonPotionCloud(level, potion, event.getRayTraceResult())) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.getProjectile() instanceof ThrownTrident trident) {
             if (trident.getTags().contains("DragonTrident")) {
                 trident.removeTag("DragonTrident"); // 雷の多重発生を防止
@@ -352,6 +362,33 @@ public class DragonAttackHandler {
                 }
             }
         }
+    }
+
+    private boolean createDragonPotionCloud(ServerLevel level, ThrownPotion potion, HitResult hit) {
+        UUID ownerId = cloudOwner(potion);
+        if (ownerId == null || !potion.getTags().contains(POTION_RAIN_TAG)
+                || !potion.getItem().is(Items.LINGERING_POTION)) return false;
+
+        List<MobEffectInstance> effects = PotionUtils.getMobEffects(potion.getItem());
+        if (effects.isEmpty()) return false;
+
+        Vec3 position = hit.getLocation();
+        AreaEffectCloud cloud = new AreaEffectCloud(level, position.x, position.y, position.z);
+        if (potion.getOwner() instanceof LivingEntity owner) cloud.setOwner(owner);
+        cloud.getPersistentData().putUUID(CLOUD_OWNER_KEY, ownerId);
+        cloud.setRadius(3.0F);
+        cloud.setWaitTime(10);
+        for (MobEffectInstance effect : effects) cloud.addEffect(new MobEffectInstance(effect));
+        // Vanilla stores this interval in the cloud NBT and exposes no setter.
+        try {
+            CLOUD_REAPPLICATION_DELAY.setInt(cloud, POTION_REAPPLICATION_TICKS);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot set the dragon potion cloud reapplication delay", e);
+        }
+        level.addFreshEntity(cloud);
+        level.levelEvent(2002, potion.blockPosition(), cloud.getColor());
+        potion.discard();
+        return true;
     }
 
     @SubscribeEvent
@@ -472,8 +509,7 @@ public class DragonAttackHandler {
         arrow.setSecondsOnFire(100);
         arrow.setBaseDamage(6.0);
         arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
-        MobEffect debuff = DEBUFFS[random.nextInt(DEBUFFS.length)];
-        arrow.addEffect(new MobEffectInstance(debuff, 200, 1));
+        arrow.addEffect(DragonDebuff.randomBarrageEffect(level.getRandom()));
         level.addFreshEntity(arrow);
         level.sendParticles(ParticleTypes.CRIT, x, y, z, 3, 0.5, 0.5, 0.5, 0.1);
     }
@@ -500,9 +536,9 @@ public class DragonAttackHandler {
         double y = target.getY() + 25 + random.nextDouble() * 10;
         ThrownPotion potion = new ThrownPotion(level, x, y, z);
         potion.setOwner(dragon);
-        ItemStack potionStack = new ItemStack(Items.LINGERING_POTION);
-        MobEffect debuff = DEBUFFS[random.nextInt(DEBUFFS.length)];
-        PotionUtils.setCustomEffects(potionStack, List.of(new MobEffectInstance(debuff, 200, 1)));
+        potion.addTag(POTION_RAIN_TAG);
+        ItemStack potionStack = PotionUtils.setPotion(new ItemStack(Items.LINGERING_POTION), Potions.WATER);
+        PotionUtils.setCustomEffects(potionStack, List.of(DragonDebuff.randomBarrageEffect(level.getRandom())));
         potion.setItem(potionStack);
         potion.shoot(0, -1, 0, 0.5f, 5.0f);
         level.addFreshEntity(potion);
