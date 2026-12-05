@@ -106,8 +106,7 @@ public class DragonAttackHandler {
     private int tickCounter = 0;
     private static final String PERSISTENT_CLOUD_TAG = "StrongestEnderDragonPersistentCloud";
     private static final String CLOUD_OWNER_KEY = "StrongestEnderDragonCloudOwner";
-    private static final int DRAGON_CLOUD_DURATION_TICKS = 3 * 60 * 20; // 3 minutes
-    private static final float DRAGON_CLOUD_RADIUS = 32.0f; // Vanilla max radius
+    private static final int DRAGON_CLOUD_DURATION_TICKS = 5 * 60 * 20; // 5 minutes
     private static final int GLOBAL_COOLDOWN = 60;
     private static final double CENTER_RANGE = 20.0;
     private static final AABB SEARCH_AABB = new AABB(-300, -64, -300, 300, 320, 300);
@@ -278,7 +277,6 @@ public class DragonAttackHandler {
 
         if (entity instanceof AreaEffectCloud cloud) {
             cloud.addTag(PERSISTENT_CLOUD_TAG);
-            cloud.setRadius(DRAGON_CLOUD_RADIUS);
             cloud.setDuration(DRAGON_CLOUD_DURATION_TICKS);
             cloud.setDurationOnUse(0);
             cloud.setRadiusPerTick(0.0f);
@@ -517,7 +515,7 @@ public class DragonAttackHandler {
         double z = target.getZ() + (random.nextDouble() - 0.5) * 30;
         int y = getSurfaceY(level, x, z);
         AreaEffectCloud cloud = new AreaEffectCloud(level, x, y, z);
-        cloud.setRadius(DRAGON_CLOUD_RADIUS);
+        cloud.setRadius(3.0f);
         cloud.setWaitTime(5);
         cloud.addEffect(new MobEffectInstance(MobEffects.HARM, 1, 0));
         cloud.addEffect(new MobEffectInstance(MobEffects.POISON, 100, 1));
@@ -631,7 +629,7 @@ public class DragonAttackHandler {
             double x = target.getX() + (random.nextDouble() - 0.5) * 12;
             double z = target.getZ() + (random.nextDouble() - 0.5) * 12;
             AreaEffectCloud cloud = new AreaEffectCloud(level, x, target.getY(), z);
-            cloud.setRadius(DRAGON_CLOUD_RADIUS);
+            cloud.setRadius(6.0f);
             cloud.setWaitTime(10);
             cloud.addEffect(new MobEffectInstance(MobEffects.HARM, 1, 1));
             cloud.setOwner(dragon);
