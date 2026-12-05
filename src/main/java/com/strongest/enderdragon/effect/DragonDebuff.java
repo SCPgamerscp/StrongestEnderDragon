@@ -27,10 +27,14 @@ public final class DragonDebuff {
     public static final DragonDebuff DRAGON_STUN = new DragonDebuff("dragon_stun", 0xDEE2EF);
     public static final DragonDebuff VOID_REPULSION = new DragonDebuff("void_repulsion", 0x422B9C);
     public static final DragonDebuff THUNDER_PRISON = new DragonDebuff("thunder_prison", 0x51CFFC);
+    public static final DragonDebuff DRAGON_BREATH_ILLNESS = new DragonDebuff("dragon_breath_illness", 0xE355B1);
+    public static final DragonDebuff STALACTITE_CURSE = new DragonDebuff("stalactite_curse", 0xB88363);
+    public static final DragonDebuff PLUNGING_LEAP = new DragonDebuff("plunging_leap", 0x46D9A4);
 
     private static final DragonDebuff[] BARRAGE_EFFECTS = {
             LIFE_EATER, DRAGON_CORROSION, REVERSE_SCALE_CURSE, LIFE_SEAL,
-            PROJECTILE_MARK, DRAGON_STUN, VOID_REPULSION, THUNDER_PRISON
+            PROJECTILE_MARK, DRAGON_STUN, VOID_REPULSION, THUNDER_PRISON,
+            DRAGON_BREATH_ILLNESS, STALACTITE_CURSE, PLUNGING_LEAP
     };
     private static final MobEffect[] VANILLA_BARRAGE_EFFECTS = {
             MobEffects.POISON, MobEffects.WEAKNESS, MobEffects.MOVEMENT_SLOWDOWN,
@@ -74,6 +78,10 @@ public final class DragonDebuff {
 
     public boolean isActive(LivingEntity entity) {
         return entity.hasEffect(effect.get());
+    }
+
+    public boolean matches(MobEffectInstance instance) {
+        return instance.getEffect() == effect.get();
     }
 
     private static final class HarmfulEffect extends MobEffect {
