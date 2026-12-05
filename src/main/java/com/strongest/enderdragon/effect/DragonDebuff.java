@@ -15,18 +15,18 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
 public final class DragonDebuff {
-    private static final int POTION_EFFECT_TICKS = 200;
+    private static final int BARRAGE_EFFECT_TICKS = 200;
     private static final DeferredRegister<MobEffect> EFFECTS =
             DeferredRegister.create(ForgeRegistries.MOB_EFFECTS, StrongestEnderDragon.MODID);
 
-    public static final DragonDebuff LIFE_EATER = new DragonDebuff("life_eater", 0xBD2456, 100);
-    public static final DragonDebuff DRAGON_CORROSION = new DragonDebuff("dragon_corrosion", 0x73BC36, 100);
-    public static final DragonDebuff REVERSE_SCALE_CURSE = new DragonDebuff("reverse_scale_curse", 0xD45B30, 100);
-    public static final DragonDebuff LIFE_SEAL = new DragonDebuff("life_seal", 0x88299E, 100);
-    public static final DragonDebuff PROJECTILE_MARK = new DragonDebuff("projectile_mark", 0xE6BA31, 40);
-    public static final DragonDebuff DRAGON_STUN = new DragonDebuff("dragon_stun", 0xDEE2EF, 16);
-    public static final DragonDebuff VOID_REPULSION = new DragonDebuff("void_repulsion", 0x422B9C, 120);
-    public static final DragonDebuff THUNDER_PRISON = new DragonDebuff("thunder_prison", 0x51CFFC, 100);
+    public static final DragonDebuff LIFE_EATER = new DragonDebuff("life_eater", 0xBD2456);
+    public static final DragonDebuff DRAGON_CORROSION = new DragonDebuff("dragon_corrosion", 0x73BC36);
+    public static final DragonDebuff REVERSE_SCALE_CURSE = new DragonDebuff("reverse_scale_curse", 0xD45B30);
+    public static final DragonDebuff LIFE_SEAL = new DragonDebuff("life_seal", 0x88299E);
+    public static final DragonDebuff PROJECTILE_MARK = new DragonDebuff("projectile_mark", 0xE6BA31);
+    public static final DragonDebuff DRAGON_STUN = new DragonDebuff("dragon_stun", 0xDEE2EF);
+    public static final DragonDebuff VOID_REPULSION = new DragonDebuff("void_repulsion", 0x422B9C);
+    public static final DragonDebuff THUNDER_PRISON = new DragonDebuff("thunder_prison", 0x51CFFC);
 
     private static final DragonDebuff[] BARRAGE_EFFECTS = {
             LIFE_EATER, DRAGON_CORROSION, REVERSE_SCALE_CURSE, LIFE_SEAL,
@@ -38,11 +38,9 @@ public final class DragonDebuff {
     };
 
     private final RegistryObject<MobEffect> effect;
-    private final int arrowTicks;
 
-    private DragonDebuff(String id, int color, int arrowTicks) {
+    private DragonDebuff(String id, int color) {
         this.effect = EFFECTS.register(id, () -> createEffect(id, color));
-        this.arrowTicks = arrowTicks;
     }
 
     private static MobEffect createEffect(String id, int color) {
@@ -64,22 +62,14 @@ public final class DragonDebuff {
         EFFECTS.register(bus);
     }
 
-    public static MobEffectInstance randomForArrow(RandomSource random) {
-        return randomBarrageEffect(random, false);
-    }
-
-    public static MobEffectInstance randomForPotion(RandomSource random) {
-        return randomBarrageEffect(random, true);
-    }
-
-    private static MobEffectInstance randomBarrageEffect(RandomSource random, boolean lingeringPotion) {
+    public static MobEffectInstance randomBarrageEffect(RandomSource random) {
         int choice = random.nextInt(BARRAGE_EFFECTS.length + VANILLA_BARRAGE_EFFECTS.length);
         if (choice < BARRAGE_EFFECTS.length) {
             DragonDebuff debuff = BARRAGE_EFFECTS[choice];
-            return new MobEffectInstance(debuff.effect.get(), lingeringPotion ? POTION_EFFECT_TICKS : debuff.arrowTicks);
+            return new MobEffectInstance(debuff.effect.get(), BARRAGE_EFFECT_TICKS);
         }
         MobEffect vanilla = VANILLA_BARRAGE_EFFECTS[choice - BARRAGE_EFFECTS.length];
-        return new MobEffectInstance(vanilla, POTION_EFFECT_TICKS, 1);
+        return new MobEffectInstance(vanilla, BARRAGE_EFFECT_TICKS, 1);
     }
 
     public boolean isActive(LivingEntity entity) {

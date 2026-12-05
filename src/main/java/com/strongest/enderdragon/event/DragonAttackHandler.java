@@ -509,7 +509,7 @@ public class DragonAttackHandler {
         arrow.setSecondsOnFire(100);
         arrow.setBaseDamage(6.0);
         arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
-        arrow.addEffect(DragonDebuff.randomForArrow(level.getRandom()));
+        arrow.addEffect(DragonDebuff.randomBarrageEffect(level.getRandom()));
         level.addFreshEntity(arrow);
         level.sendParticles(ParticleTypes.CRIT, x, y, z, 3, 0.5, 0.5, 0.5, 0.1);
     }
@@ -538,7 +538,7 @@ public class DragonAttackHandler {
         potion.setOwner(dragon);
         potion.addTag(POTION_RAIN_TAG);
         ItemStack potionStack = PotionUtils.setPotion(new ItemStack(Items.LINGERING_POTION), Potions.WATER);
-        PotionUtils.setCustomEffects(potionStack, List.of(DragonDebuff.randomForPotion(level.getRandom())));
+        PotionUtils.setCustomEffects(potionStack, List.of(DragonDebuff.randomBarrageEffect(level.getRandom())));
         potion.setItem(potionStack);
         potion.shoot(0, -1, 0, 0.5f, 5.0f);
         level.addFreshEntity(potion);
