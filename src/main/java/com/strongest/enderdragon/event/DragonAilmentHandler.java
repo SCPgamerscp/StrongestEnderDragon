@@ -27,7 +27,9 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
@@ -78,7 +80,7 @@ public final class DragonAilmentHandler {
     public void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.START || !(event.player instanceof ServerPlayer player)) return;
         if (!player.isAlive() || player.isSpectator()) {
-            leaps.remove(player);
+            clearLeap(player);
             return;
         }
 
@@ -91,8 +93,31 @@ public final class DragonAilmentHandler {
         if (DragonDebuff.PLUNGING_LEAP.isActive(player)) {
             leaps.computeIfAbsent(player, ignored -> new PlungingLeap()).tick(player);
         } else {
-            leaps.remove(player);
+            clearLeap(player);
         }
+    }
+
+    @SubscribeEvent
+    public void onLeapFall(LivingFallEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        PlungingLeap leap = leaps.get(player);
+        if (leap != null && leap.isDiving() && DragonDebuff.PLUNGING_LEAP.isActive(player)) {
+            event.setDamageMultiplier(event.getDamageMultiplier() * PlungingLeap.FALL_DAMAGE_MULTIPLIER);
+        }
+    }
+
+    @SubscribeEvent
+    public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) clearLeap(player);
+    }
+
+    @SubscribeEvent
+    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) clearLeap(player);
+    }
+
+    private void clearLeap(ServerPlayer player) {
+        if (leaps.remove(player) != null) PlungingLeap.removeDiveGravity(player);
     }
 
     @SubscribeEvent

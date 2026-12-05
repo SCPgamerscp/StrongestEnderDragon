@@ -8,7 +8,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -34,8 +33,7 @@ public final class MarkedProjectileHandler {
 
     @SubscribeEvent
     public void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)
-                || level.dimension() != Level.END) return;
+        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
         List<ServerPlayer> markedPlayers = markedPlayers(level);
         if (markedPlayers.isEmpty()) return;
 
@@ -55,8 +53,7 @@ public final class MarkedProjectileHandler {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onProjectileImpact(ProjectileImpactEvent event) {
         Projectile projectile = event.getProjectile();
-        if (!(projectile.level() instanceof ServerLevel level) || level.dimension() != Level.END
-                || !canRedirect(projectile)) return;
+        if (!(projectile.level() instanceof ServerLevel level) || !canRedirect(projectile)) return;
 
         ServerPlayer target = findTarget(projectile, markedPlayers(level));
         if (target == null) return;
