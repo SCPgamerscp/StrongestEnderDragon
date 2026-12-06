@@ -7,10 +7,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.FlyingMob;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.Squid;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
@@ -105,7 +105,8 @@ public final class DragonDebuffHandler {
 
     private static void tickStunnedMobMotion(Mob mob) {
         if (!mob.getPersistentData().getBoolean(STUN_PAUSED_AI) || mob.isPassenger()
-                || mob instanceof FlyingMob || (mob.onGround() && mob.getDeltaMovement().lengthSqr() == 0)) return;
+                || mob instanceof Squid || mob.isControlledByLocalInstance()
+                || (mob.onGround() && mob.getDeltaMovement().lengthSqr() == 0)) return;
         // NoAI gates normal ground-mob travel as well as decisions. Run only travel with
         // zero input so gravity and forced motion still work while the AI remains paused.
         mob.setNoAi(false);
