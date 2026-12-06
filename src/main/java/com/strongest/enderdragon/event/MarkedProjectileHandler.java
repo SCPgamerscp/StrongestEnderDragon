@@ -6,6 +6,8 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
@@ -13,7 +15,9 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
@@ -21,7 +25,10 @@ import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 public final class MarkedProjectileHandler {
     private static final String MARKED_HIT_TICK = "StrongestEnderDragonMarkedHitTick";
@@ -31,11 +38,31 @@ public final class MarkedProjectileHandler {
     private static final Field ARROW_IN_GROUND =
             ObfuscationReflectionHelper.findField(AbstractArrow.class, "f_36703_");
 
+    private final Set<LivingEntity> markedEntities = Collections.newSetFromMap(new WeakHashMap<>());
+
+    @SubscribeEvent
+    public void onMarkAdded(MobEffectEvent.Added event) {
+        LivingEntity entity = event.getEntity();
+        if (entity.level() instanceof ServerLevel && canBeMarked(entity)
+                && DragonDebuff.PROJECTILE_MARK.matches(event.getEffectInstance())) {
+            markedEntities.add(entity);
+        }
+    }
+
+    @SubscribeEvent
+    public void onMarkedEntityLoaded(EntityJoinLevelEvent event) {
+        if (event.getLevel() instanceof ServerLevel && event.getEntity() instanceof LivingEntity entity
+                && canBeMarked(entity) && DragonDebuff.PROJECTILE_MARK.isActive(entity)) {
+            markedEntities.add(entity);
+        }
+    }
+
     @SubscribeEvent
     public void onLevelTick(TickEvent.LevelTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
-        List<ServerPlayer> markedPlayers = markedPlayers(level);
-        if (markedPlayers.isEmpty()) return;
+        markedEntities.removeIf(entity -> !hasActiveMark(entity));
+        List<LivingEntity> targets = markedTargets(level);
+        if (targets.isEmpty()) return;
 
         List<Projectile> projectiles = new ArrayList<>();
         for (Entity entity : level.getAllEntities()) {
@@ -45,7 +72,7 @@ public final class MarkedProjectileHandler {
         }
         // Resolve impacts outside the entity iteration because hits may spawn or discard entities.
         for (Projectile projectile : projectiles) {
-            ServerPlayer target = findTarget(projectile, markedPlayers);
+            LivingEntity target = findTarget(projectile, targets);
             if (target != null && canRedirect(projectile)) impact(projectile, target);
         }
     }
@@ -55,7 +82,7 @@ public final class MarkedProjectileHandler {
         Projectile projectile = event.getProjectile();
         if (!(projectile.level() instanceof ServerLevel level) || !canRedirect(projectile)) return;
 
-        ServerPlayer target = findTarget(projectile, markedPlayers(level));
+        LivingEntity target = findTarget(projectile, markedTargets(level));
         if (target == null) return;
         if (event.getRayTraceResult() instanceof EntityHitResult hit && hit.getEntity() == target) {
             recordImpactTick(projectile);
@@ -65,23 +92,30 @@ public final class MarkedProjectileHandler {
         impact(projectile, target);
     }
 
-    private static List<ServerPlayer> markedPlayers(ServerLevel level) {
-        return level.players().stream()
-                .filter(player -> player.isAlive() && !player.isSpectator() && DragonDebuff.PROJECTILE_MARK.isActive(player))
+    private List<LivingEntity> markedTargets(ServerLevel level) {
+        return markedEntities.stream()
+                .filter(entity -> entity.level() == level && !entity.isSpectator() && hasActiveMark(entity))
                 .toList();
     }
 
-    private static ServerPlayer findTarget(Projectile projectile, List<ServerPlayer> markedPlayers) {
+    private static boolean canBeMarked(LivingEntity entity) {
+        return entity instanceof ServerPlayer || entity instanceof Mob;
+    }
+
+    private static boolean hasActiveMark(LivingEntity entity) {
+        return entity.isAlive() && !entity.isRemoved() && DragonDebuff.PROJECTILE_MARK.isActive(entity);
+    }
+
+    private static LivingEntity findTarget(Projectile projectile, List<LivingEntity> targets) {
         Entity shooter = projectile.getOwner();
-        ServerPlayer closest = null;
+        LivingEntity closest = null;
         double closestDistance = Double.POSITIVE_INFINITY;
-        for (ServerPlayer player : markedPlayers) {
-            if (!player.isAlive() || player.level() != projectile.level()
-                    || !DragonDebuff.PROJECTILE_MARK.isActive(player)) continue;
-            if (player == shooter) return player;
-            double distance = projectile.distanceToSqr(player);
+        for (LivingEntity target : targets) {
+            if (target.level() != projectile.level() || target.isSpectator() || !hasActiveMark(target)) continue;
+            if (target == shooter) return target;
+            double distance = projectile.distanceToSqr(target);
             if (distance < closestDistance) {
-                closest = player;
+                closest = target;
                 closestDistance = distance;
             }
         }
@@ -106,7 +140,7 @@ public final class MarkedProjectileHandler {
         projectile.getPersistentData().putLong(MARKED_HIT_TICK, projectile.level().getGameTime());
     }
 
-    private static void impact(Projectile projectile, ServerPlayer target) {
+    private static void impact(Projectile projectile, LivingEntity target) {
         recordImpactTick(projectile);
         Vec3 from = projectile.position();
         Vec3 velocity = projectile.getDeltaMovement();

@@ -2,6 +2,9 @@ package com.strongest.enderdragon.event;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.FlyingMob;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.phys.Vec3;
@@ -30,34 +33,40 @@ final class PlungingLeap {
     private double highestY;
     private int risingTicks;
 
-    void tick(ServerPlayer player) {
-        ServerLevel currentLevel = player.serverLevel();
+    void tick(LivingEntity entity, ServerLevel currentLevel) {
         long now = currentLevel.getGameTime();
         if (currentLevel != level || now >= nextLaunchTick) {
             level = currentLevel;
             nextLaunchTick = now + INTERVAL_TICKS;
-            launch(player);
+            launch(entity);
             return;
         }
 
         if (phase == Phase.RISING) {
-            double y = player.getY();
+            double y = entity.getY();
             risingTicks++;
             if (y >= apexY - 0.04 || risingTicks >= MAX_RISING_TICKS || y < highestY - 0.05) {
                 phase = Phase.DIVING;
                 // Forge synchronizes this attribute so the client and server use the same gravity.
-                AttributeInstance gravity = player.getAttribute(ForgeMod.ENTITY_GRAVITY.get());
+                AttributeInstance gravity = entity.getAttribute(ForgeMod.ENTITY_GRAVITY.get());
                 if (gravity != null) gravity.addTransientModifier(DIVE_GRAVITY);
             }
             highestY = Math.max(highestY, y);
         }
         if (phase == Phase.DIVING) {
-            if (player.onGround()) {
-                removeDiveGravity(player);
+            if (entity.onGround()) {
+                removeDiveGravity(entity);
                 phase = Phase.WAITING;
-            } else if (player.isFallFlying()) {
+            } else if (entity instanceof ServerPlayer player && player.isFallFlying()) {
                 player.stopFallFlying();
             }
+        }
+        // Flying travel and NoGravity skip the ordinary gravity step.
+        if (phase != Phase.WAITING && entity instanceof Mob
+                && (entity instanceof FlyingMob || entity.isNoGravity())) {
+            Vec3 velocity = entity.getDeltaMovement();
+            double gravity = entity.getAttributeValue(ForgeMod.ENTITY_GRAVITY.get());
+            entity.setDeltaMovement(velocity.x, velocity.y - gravity, velocity.z);
         }
     }
 
@@ -65,22 +74,23 @@ final class PlungingLeap {
         return phase == Phase.DIVING;
     }
 
-    static void removeDiveGravity(ServerPlayer player) {
-        AttributeInstance gravity = player.getAttribute(ForgeMod.ENTITY_GRAVITY.get());
+    static void removeDiveGravity(LivingEntity entity) {
+        AttributeInstance gravity = entity.getAttribute(ForgeMod.ENTITY_GRAVITY.get());
         if (gravity != null) gravity.removeModifier(DIVE_GRAVITY);
     }
 
-    private void launch(ServerPlayer player) {
-        removeDiveGravity(player);
-        player.stopRiding();
-        if (player.isFallFlying()) player.stopFallFlying();
-        highestY = player.getY();
+    private void launch(LivingEntity entity) {
+        removeDiveGravity(entity);
+        entity.stopRiding();
+        if (entity instanceof ServerPlayer player && player.isFallFlying()) player.stopFallFlying();
+        if (entity instanceof Mob mob) mob.getNavigation().stop();
+        highestY = entity.getY();
         apexY = highestY + HEIGHT;
         risingTicks = 0;
         phase = Phase.RISING;
-        player.resetFallDistance();
-        Vec3 velocity = player.getDeltaMovement();
-        player.setDeltaMovement(velocity.x, LAUNCH_SPEED, velocity.z);
-        player.hurtMarked = true;
+        entity.resetFallDistance();
+        Vec3 velocity = entity.getDeltaMovement();
+        entity.setDeltaMovement(velocity.x, LAUNCH_SPEED, velocity.z);
+        entity.hurtMarked = true;
     }
 }
